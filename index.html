@@ -170,6 +170,7 @@ th{font-weight:600;color:var(--mute);font-size:14px}
 <section class="band wrap" style="padding-top:0">
   <h2 style="font-size:24px">Historial en este celular</h2>
   <div class="hist" id="hist"><p class="mute">Aún no hay sesiones analizadas.</p></div>
+  <p class="small mute">Versión 3</p>
 </section>
 
 <script>
@@ -250,11 +251,14 @@ async function loadAssets(){if(window.__ASSET)return;const parts=['asset-graph.j
 async function loadPose(){if(!window.Pose)await loadJS('pose.js')}
 let lmk=null,tsc=0;
 const MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task';
-async function initPose(){if(lmk)return;say('Cargando modelo de postura (solo la primera vez)…');
- const to=new Promise((_,bad)=>setTimeout(()=>bad(new Error('el modelo tardó demasiado en cargar; revisa tu conexión y recarga')),90000));
- const go=(async()=>{const{PoseLandmarker,FilesetResolver}=await import('./tv/vision_bundle.mjs');const fs=await FilesetResolver.forVisionTasks(new URL('tv/wasm',location.href).href.replace(/\/$/,''));
-  const mk=d=>PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1});
-  try{lmk=await mk('GPU')}catch(e){say('Usando modo CPU…');lmk=await mk('CPU')}})();
+async function initPose(){if(lmk)return;
+ const to=new Promise((_,bad)=>setTimeout(()=>bad(new Error('pasaron 90 s sin terminar ('+$('#status').textContent+')')),90000));
+ const go=(async()=>{say('Paso 1/3: cargando motor…');const{PoseLandmarker,FilesetResolver}=await import('./tv/vision_bundle.mjs');const fs=await FilesetResolver.forVisionTasks(new URL('tv/wasm',location.href).href.replace(/\/$/,''));
+  say('Paso 2/3: descargando modelo…');const r=await fetch(MODEL).catch(e=>{throw new Error('no se pudo descargar el modelo desde Google ('+e.message+')')});if(!r.ok)throw new Error('no se pudo descargar el modelo (HTTP '+r.status+')');
+  const tot=+r.headers.get('content-length')||0,rd=r.body.getReader(),parts=[];let got=0;for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;say(`Paso 2/3: descargando modelo… ${(got/1e6).toFixed(1)}${tot?' de '+(tot/1e6).toFixed(1):''} MB`)}
+  const buf=new Uint8Array(got);let o=0;for(const p of parts){buf.set(p,o);o+=p.length}
+  const mk=d=>PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetBuffer:buf,delegate:d},runningMode:'VIDEO',numPoses:1});
+  say('Paso 3/3: iniciando modelo…');try{lmk=await mk('GPU')}catch(e){say('Paso 3/3: iniciando modelo en modo CPU…');lmk=await mk('CPU')}})();
  await Promise.race([go,to]);pose=true;say('Modelo listo.')}
 function detect(){tsc+=34;const r=lmk.detectForVideo(vid,tsc);const lm=r&&r.landmarks&&r.landmarks[0];return lm?lm.map(p=>[p.x,p.y,p.visibility??1]):null}
 const seek=t=>new Promise(r=>{const done=()=>{vid.removeEventListener('seeked',done);requestAnimationFrame(()=>r())};vid.addEventListener('seeked',done);vid.currentTime=t});
