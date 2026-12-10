@@ -248,17 +248,25 @@ async function loadAssets(){if(window.__ASSET)return;const parts=['asset-graph.j
  const A={};for(const[k,b] of Object.entries(window.__B)){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);A[k]=u}window.__B=null;window.__ASSET=A;
  const of=window.fetch.bind(window);window.fetch=(u,o)=>{const n=String(u&&u.url||u).split('?')[0].split('/').pop();return A[n]?Promise.resolve(new Response(A[n].slice(0))):of(u,o)}}
 async function loadPose(){if(!window.Pose)await loadJS('pose.js')}
-async function initPose(){if(pose)return;say('Cargando modelo de postura (≈15 MB, solo la primera vez)…');await loadPose();pose=new Pose({locateFile:f=>withQ(f)});pose.setOptions({modelComplexity:1,smoothLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});pose.onResults(r=>{poseRes=r});await pose.initialize()}
+let lmk=null,tsc=0;
+const MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task';
+async function initPose(){if(lmk)return;say('Cargando modelo de postura (solo la primera vez)…');
+ const to=new Promise((_,bad)=>setTimeout(()=>bad(new Error('el modelo tardó demasiado en cargar; revisa tu conexión y recarga')),90000));
+ const go=(async()=>{const{PoseLandmarker,FilesetResolver}=await import('./tv/vision_bundle.mjs');const fs=await FilesetResolver.forVisionTasks(new URL('tv/wasm',location.href).href.replace(/\/$/,''));
+  const mk=d=>PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numPoses:1});
+  try{lmk=await mk('GPU')}catch(e){say('Usando modo CPU…');lmk=await mk('CPU')}})();
+ await Promise.race([go,to]);pose=true;say('Modelo listo.')}
+function detect(){tsc+=34;const r=lmk.detectForVideo(vid,tsc);const lm=r&&r.landmarks&&r.landmarks[0];return lm?lm.map(p=>[p.x,p.y,p.visibility??1]):null}
 const seek=t=>new Promise(r=>{const done=()=>{vid.removeEventListener('seeked',done);requestAnimationFrame(()=>r())};vid.addEventListener('seeked',done);vid.currentTime=t});
 
 $('#go').onclick=async()=>{if(busy)return;busy=true;$('#go').disabled=true;$('#play').disabled=true;
  try{await vid.play().catch(()=>{});vid.pause();await initPose();
   const fps=+$('#fps').value,dur=Math.min(vid.duration,60),n=Math.floor(dur*fps);frames=[];
   if(vid.duration>60)say('Se analizarán los primeros 60 s.');
-  for(let i=0;i<n;i++){const t=i/fps;await seek(t);poseRes=null;await pose.send({image:vid});const lm=poseRes&&poseRes.poseLandmarks;frames.push({t,lm:lm?lm.map(p=>[p.x,p.y,p.visibility??1]):null});
+  for(let i=0;i<n;i++){const t=i/fps;await seek(t);frames.push({t,lm:detect()});
    $('#bar').style.width=(100*(i+1)/n)+'%';say(`Analizando fotograma ${i+1} de ${n}`);drawFrame(frames[i])}
   analyze();render();saveHist();await seek(0);draw();$('#play').disabled=false;
- }catch(err){say('Error: '+err.message.replace(/https?:\/\/[^ ]*\//,'')+' · revisando archivos…');const fl=['index.html','pose.js','pose_landmark_full.tflite','pose_solution_packed_assets.data','pose_solution_packed_assets_loader.js','pose_solution_simd_wasm_bin.js','pose_solution_simd_wasm_bin.wasm','pose_solution_wasm_bin.wasm'];const out=[];for(const f of fl){try{const r=await fetch(withQ(f),{cache:'no-store'});out.push(f.replace('pose_solution_','')+': '+r.status)}catch(e){out.push(f+': falla')}}say('Error: '+err.message.replace(/https?:\/\/[^ ]*\//,'')+' · Diagnóstico → '+out.join(' · '))}finally{busy=false;$('#go').disabled=false}};
+ }catch(err){say('Error: '+err.message.replace(/https?:\/\/[^ ]*\//,'')+' · revisando archivos…');const fl=['index.html','pose.js','tv/vision_bundle.mjs','tv/wasm/vision_wasm_internal.wasm','pose_solution_packed_assets_loader.js','pose_solution_simd_wasm_bin.js','pose_solution_simd_wasm_bin.wasm','pose_solution_wasm_bin.wasm'];const out=[];for(const f of fl){try{const r=await fetch(withQ(f),{cache:'no-store'});out.push(f.replace('pose_solution_','')+': '+r.status)}catch(e){out.push(f+': falla')}}say('Error: '+err.message.replace(/https?:\/\/[^ ]*\//,'')+' · Diagnóstico → '+out.join(' · '))}finally{busy=false;$('#go').disabled=false}};
 
 function interp(a){const n=a.length;let last=-1;for(let i=0;i<n;i++){if(a[i]!=null){if(last<0)for(let j=0;j<i;j++)a[j]=a[i];else for(let j=last+1;j<i;j++)a[j]=a[last]+(a[i]-a[last])*(j-last)/(i-last);last=i}}if(last>=0)for(let j=last+1;j<n;j++)a[j]=a[last];return a}
 const smooth=(a,k)=>a.map((_,i)=>{let s=0,c=0;for(let j=Math.max(0,i-k);j<=Math.min(a.length-1,i+k);j++){s+=a[j];c++}return s/c});
@@ -368,7 +376,7 @@ $('#cam').onclick=async()=>{if(busy&&!live)return;if(live){live=false;return}
  vid.removeAttribute('src');vid.srcObject=stream;await vid.play().catch(()=>{});frames=[];A=null;chunks=[];
  try{rec=new MediaRecorder(stream);rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);rec.start(1000)}catch(e){rec=null}
  live=true;$('#cam').textContent='■ Detener';const t0=performance.now();let last=0;say('Grabando en vivo… haz tu serie y toca Detener.');
- while(live){poseRes=null;await pose.send({image:vid});const t=(performance.now()-t0)/1000,lm=poseRes&&poseRes.poseLandmarks;const f={t,lm:lm?lm.map(p=>[p.x,p.y,p.visibility??1]):null};frames.push(f);drawFrame(f);
+ while(live){const t=(performance.now()-t0)/1000;const f={t,lm:vid.readyState>=2?detect():null};frames.push(f);drawFrame(f);
   if(t-last>1&&frames.length>15){last=t;analyze();if(A&&A.ok){const i=frames.length-1;liveList(i);$('#spd').textContent=Math.abs(A.F.spd[i]).toFixed(2);chart()}$('#hRep').textContent=A&&A.reps.length?String(A.reps.length):'0';say(`En vivo · ${A&&A.reps?A.reps.length:0} repeticiones`)}
   await new Promise(r=>requestAnimationFrame(r))}
  $('#cam').textContent='Cámara en vivo';
