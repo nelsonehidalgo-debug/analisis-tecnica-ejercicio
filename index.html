@@ -60,6 +60,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
     <select id="fps" aria-label="Precisión"><option value="30">Preciso · 30 fps</option><option value="15">Rápido · 15 fps</option></select>
     <button id="go" disabled>Analizar</button>
     <button id="cam">Cámara en vivo</button>
+    <button id="voice" aria-pressed="true">Voz: activada</button>
   </div>
 </section>
 
@@ -171,7 +172,7 @@ th{font-weight:600;color:var(--mute);font-size:14px}
 <section class="band wrap" style="padding-top:0">
   <h2 style="font-size:24px">Historial en este celular</h2>
   <div class="hist" id="hist"><p class="mute">Aún no hay sesiones analizadas.</p></div>
-  <p class="small mute">Versión 6</p>
+  <p class="small mute">Versión 7</p>
 </section>
 
 <script>
@@ -356,6 +357,7 @@ function featOf(lm){const vis=S=>Object.values(S).reduce((q,i)=>q+lm[i][2],0);co
 function drawFrame(f,i){const w=cv.clientWidth,h=cv.clientHeight;ctx.clearRect(0,0,w,h);if(!f||!f.lm)return;
  const S=A&&A.S||L,P=k=>({x:f.lm[k][0]*w,y:f.lm[k][1]*h}),side=new Set(Object.values(S));
  let now={st:'ok',msg:''};try{now=NOW[cur](featOf(f.lm))}catch(e){}
+ if((live||!vid.paused)&&now.msg&&now.st!=='ok'&&now.msg!==lastMsg)speak(now.msg);lastMsg=now.st==='ok'?'':now.msg;
  const mf=(P(S.an).x+P(S.ft).x)/2;ctx.setLineDash([3,6]);ctx.strokeStyle='rgba(242,183,5,.7)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(mf,0);ctx.lineTo(mf,h);ctx.stroke();ctx.setLineDash([]);
  for(const[a,b]of BONES){const s=side.has(a)&&side.has(b);ctx.strokeStyle=s?G[now.st]:'rgba(255,255,255,.45)';ctx.lineWidth=s?5:3;ctx.lineCap='round';const p=P(a),q=P(b);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke()}
  for(const k of side){const p=P(k);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(p.x,p.y,4,0,7);ctx.fill()}
@@ -370,7 +372,7 @@ function draw(){const i=idxAt(vid.currentTime);const f=i!=null?frames[i]:null;dr
   const k=A.reps.findIndex(r=>vid.currentTime>=r.t0&&vid.currentTime<=r.t1);$('#hRep').textContent=k>=0?`${k+1}/${A.reps.length}`:'–'}
  chartHead()}
 let raf=0;const loop=()=>{draw();if(!vid.paused&&!vid.ended)raf=requestAnimationFrame(loop)};
-$('#play').onclick=()=>{if(vid.paused){vid.playbackRate=+$('#rate').value;vid.play();$('#play').textContent='❚❚ Pausa';loop()}else{vid.pause()}};
+$('#play').onclick=()=>{if(vid.paused){unlockVoice();vid.playbackRate=+$('#rate').value;vid.play();$('#play').textContent='❚❚ Pausa';loop()}else{vid.pause()}};
 vid.addEventListener('pause',()=>{$('#play').textContent='▶ Reproducir';draw()});vid.addEventListener('ended',()=>{$('#play').textContent='▶ Reproducir'});
 vid.addEventListener('seeked',()=>{if(!busy)draw()});
 $('#rate').onchange=()=>vid.playbackRate=+$('#rate').value;
@@ -395,9 +397,9 @@ $('#cam').onclick=async()=>{if(busy&&!live)return;if(live){live=false;return}
  catch(e){busy=false;say('No se pudo abrir la cámara: '+e.message+'. Revisa los permisos del navegador.');return}
  vid.removeAttribute('src');vid.srcObject=stream;await vid.play().catch(()=>{});frames=[];A=null;chunks=[];
  try{rec=new MediaRecorder(stream);rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);rec.start(1000)}catch(e){rec=null}
- live=true;$('#cam').textContent='■ Detener';const t0=performance.now();let last=0;say('Grabando en vivo… haz tu serie y toca Detener.');
+ live=true;spokenReps=0;unlockVoice();$('#cam').textContent='■ Detener';const t0=performance.now();let last=0;say('Grabando en vivo… haz tu serie y toca Detener.');
  while(live){const t=(performance.now()-t0)/1000;const f={t,lm:vid.readyState>=2?detect():null};frames.push(f);drawFrame(f);
-  if(t-last>1&&frames.length>15){last=t;analyze();if(A&&A.ok){const i=frames.length-1;liveList(i);$('#spd').textContent=Math.abs(A.F.spd[i]).toFixed(2);chart()}$('#hRep').textContent=A&&A.reps.length?String(A.reps.length):'0';if(A&&A.reps.length){const lr=A.reps[A.reps.length-1];$('#hRep').style.color=G[stOf(lr.score)];$('#hRep').textContent+=` · ${lr.score}`}say(`En vivo · ${A&&A.reps?A.reps.length:0} repeticiones`)}
+  if(t-last>1&&frames.length>15){last=t;analyze();if(A&&A.ok){const i=frames.length-1;liveList(i);$('#spd').textContent=Math.abs(A.F.spd[i]).toFixed(2);chart()}$('#hRep').textContent=A&&A.reps.length?String(A.reps.length):'0';if(A&&A.reps.length){const lr=A.reps[A.reps.length-1];if(A.reps.length>spokenReps){spokenReps=A.reps.length;speak(String(spokenReps)+(lr.score<70?', revisa la técnica':''),true)}$('#hRep').style.color=G[stOf(lr.score)];$('#hRep').textContent+=` · ${lr.score}`}say(`En vivo · ${A&&A.reps?A.reps.length:0} repeticiones`)}
   await new Promise(r=>requestAnimationFrame(r))}
  $('#cam').textContent='Cámara en vivo';
  const done=()=>{stream.getTracks().forEach(t=>t.stop());vid.srcObject=null;
@@ -406,6 +408,16 @@ $('#cam').onclick=async()=>{if(busy&&!live)return;if(live){live=false;return}
  if(rec&&rec.state!=='inactive'){rec.onstop=done;rec.stop()}else done()};
 const fc=$('#facing');try{const v=localStorage.getItem('tecnica.cam');if(v)fc.value=v}catch(e){}
 const setCap=()=>{$('#fCam').setAttribute('capture',fc.value);try{localStorage.setItem('tecnica.cam',fc.value)}catch(e){}};fc.onchange=setCap;setCap();
+
+let voiceOn=true,lastMsg='',lastSpoke=0,spokenReps=0,esVoice=null;
+try{voiceOn=localStorage.getItem('tecnica.voz')!=='0'}catch(e){}
+const pickVoice=()=>{try{const vs=speechSynthesis.getVoices();esVoice=vs.find(v=>/es[-_]CL/i.test(v.lang))||vs.find(v=>/es[-_](419|MX|US)/i.test(v.lang))||vs.find(v=>/^es/i.test(v.lang))||null}catch(e){}};
+if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+function unlockVoice(){try{if(voiceOn&&'speechSynthesis' in window){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}}
+function speak(txt,prio){if(!voiceOn||!('speechSynthesis' in window))return;const n=performance.now();if(!prio&&n-lastSpoke<2500)return;lastSpoke=n;
+ try{if(prio)speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(txt.replace('✓',''));u.lang='es-CL';if(esVoice)u.voice=esVoice;u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+const vb=$('#voice');const vset=()=>{vb.setAttribute('aria-pressed',voiceOn);vb.textContent=voiceOn?'Voz: activada':'Voz: apagada'};vset();
+vb.onclick=()=>{voiceOn=!voiceOn;try{localStorage.setItem('tecnica.voz',voiceOn?'1':'0')}catch(e){}vset();if(voiceOn){unlockVoice();speak('Voz activada',true)}else{try{speechSynthesis.cancel()}catch(e){}}};
 chips();liveList();chart();hist();
 }
 </script>
