@@ -170,7 +170,7 @@ th{font-weight:600;color:var(--mute);font-size:14px}
 <section class="band wrap" style="padding-top:0">
   <h2 style="font-size:24px">Historial en este celular</h2>
   <div class="hist" id="hist"><p class="mute">Aún no hay sesiones analizadas.</p></div>
-  <p class="small mute">Versión 3</p>
+  <p class="small mute">Versión 4</p>
 </section>
 
 <script>
@@ -259,15 +259,15 @@ async function initPose(){if(lmk)return;
   const buf=new Uint8Array(got);let o=0;for(const p of parts){buf.set(p,o);o+=p.length}
   const mk=d=>PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetBuffer:buf,delegate:d},runningMode:'VIDEO',numPoses:1});
   say('Paso 3/3: iniciando modelo…');try{lmk=await mk('GPU')}catch(e){say('Paso 3/3: iniciando modelo en modo CPU…');lmk=await mk('CPU')}})();
- await Promise.race([go,to]);pose=true;say('Modelo listo.')}
+ await Promise.race([go,to]);pose=true;say('Modelo listo, preparando video…')}
 function detect(){tsc+=34;const r=lmk.detectForVideo(vid,tsc);const lm=r&&r.landmarks&&r.landmarks[0];return lm?lm.map(p=>[p.x,p.y,p.visibility??1]):null}
-const seek=t=>new Promise(r=>{const done=()=>{vid.removeEventListener('seeked',done);requestAnimationFrame(()=>r())};vid.addEventListener('seeked',done);vid.currentTime=t});
+const seek=t=>new Promise(r=>{let ok=false;const done=()=>{if(ok)return;ok=true;vid.removeEventListener('seeked',done);setTimeout(r,30)};if(Math.abs(vid.currentTime-t)<0.002){done();return}vid.addEventListener('seeked',done);setTimeout(done,1500);vid.currentTime=t});
 
 $('#go').onclick=async()=>{if(busy)return;busy=true;$('#go').disabled=true;$('#play').disabled=true;
  try{await vid.play().catch(()=>{});vid.pause();await initPose();
   const fps=+$('#fps').value,dur=Math.min(vid.duration,60),n=Math.floor(dur*fps);frames=[];
   if(vid.duration>60)say('Se analizarán los primeros 60 s.');
-  for(let i=0;i<n;i++){const t=i/fps;await seek(t);frames.push({t,lm:detect()});
+  if(!n)throw new Error('el video no tiene duración legible; prueba grabarlo de nuevo');say(`Analizando fotograma 1 de ${n}`);for(let i=0;i<n;i++){const t=Math.min(i/fps,dur-0.05);await seek(t);frames.push({t,lm:detect()});
    $('#bar').style.width=(100*(i+1)/n)+'%';say(`Analizando fotograma ${i+1} de ${n}`);drawFrame(frames[i])}
   analyze();render();saveHist();await seek(0);draw();$('#play').disabled=false;
  }catch(err){say('Error: '+err.message.replace(/https?:\/\/[^ ]*\//,'')+' · revisando archivos…');const fl=['index.html','pose.js','tv/vision_bundle.mjs','tv/wasm/vision_wasm_internal.wasm','pose_solution_packed_assets_loader.js','pose_solution_simd_wasm_bin.js','pose_solution_simd_wasm_bin.wasm','pose_solution_wasm_bin.wasm'];const out=[];for(const f of fl){try{const r=await fetch(withQ(f),{cache:'no-store'});out.push(f.replace('pose_solution_','')+': '+r.status)}catch(e){out.push(f+': falla')}}say('Error: '+err.message.replace(/https?:\/\/[^ ]*\//,'')+' · Diagnóstico → '+out.join(' · '))}finally{busy=false;$('#go').disabled=false}};
