@@ -56,6 +56,7 @@ select{font:16px Barlow,sans-serif;min-height:44px;border-radius:10px;border:1px
   <div class="setup">
     <label class="btn pri">Grabar video<input type="file" accept="video/*" capture="environment" id="fCam"></label>
     <label class="btn">Elegir de la galería<input type="file" accept="video/*" id="fGal"></label>
+    <select id="facing" aria-label="Cámara"><option value="environment">Cámara trasera</option><option value="user">Cámara frontal</option></select>
     <select id="fps" aria-label="Precisión"><option value="30">Preciso · 30 fps</option><option value="15">Rápido · 15 fps</option></select>
     <button id="go" disabled>Analizar</button>
     <button id="cam">Cámara en vivo</button>
@@ -170,7 +171,7 @@ th{font-weight:600;color:var(--mute);font-size:14px}
 <section class="band wrap" style="padding-top:0">
   <h2 style="font-size:24px">Historial en este celular</h2>
   <div class="hist" id="hist"><p class="mute">Aún no hay sesiones analizadas.</p></div>
-  <p class="small mute">Versión 4</p>
+  <p class="small mute">Versión 5</p>
 </section>
 
 <script>
@@ -375,7 +376,7 @@ $('#fig').addEventListener('click',e=>{if(!A||!A.ok||busy)return;const r=$('#fig
 let live=false,stream=null,rec=null,chunks=[];
 $('#cam').onclick=async()=>{if(busy&&!live)return;if(live){live=false;return}
  busy=true;$('#go').disabled=true;$('#play').disabled=true;$('#res').hidden=true;
- try{await initPose();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:720}},audio:false})}
+ try{await initPose();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:$('#facing').value},width:{ideal:720}},audio:false})}
  catch(e){busy=false;say('No se pudo abrir la cámara: '+e.message+'. Revisa los permisos del navegador.');return}
  vid.removeAttribute('src');vid.srcObject=stream;await vid.play().catch(()=>{});frames=[];A=null;chunks=[];
  try{rec=new MediaRecorder(stream);rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);rec.start(1000)}catch(e){rec=null}
@@ -388,6 +389,8 @@ $('#cam').onclick=async()=>{if(busy&&!live)return;if(live){live=false;return}
   if(chunks.length){vid.src=URL.createObjectURL(new Blob(chunks,{type:rec.mimeType||'video/mp4'}));vid.muted=true}
   analyze();render();saveHist();$('#play').disabled=!chunks.length;busy=false;$('#go').disabled=!chunks.length};
  if(rec&&rec.state!=='inactive'){rec.onstop=done;rec.stop()}else done()};
+const fc=$('#facing');try{const v=localStorage.getItem('tecnica.cam');if(v)fc.value=v}catch(e){}
+const setCap=()=>{$('#fCam').setAttribute('capture',fc.value);try{localStorage.setItem('tecnica.cam',fc.value)}catch(e){}};fc.onchange=setCap;setCap();
 chips();liveList();chart();hist();
 }
 </script>
