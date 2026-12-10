@@ -171,7 +171,7 @@ th{font-weight:600;color:var(--mute);font-size:14px}
 <section class="band wrap" style="padding-top:0">
   <h2 style="font-size:24px">Historial en este celular</h2>
   <div class="hist" id="hist"><p class="mute">Aún no hay sesiones analizadas.</p></div>
-  <p class="small mute">Versión 5</p>
+  <p class="small mute">Versión 6</p>
 </section>
 
 <script>
@@ -295,7 +295,7 @@ function analyze(){
  F.barMid=F.barX.map(x=>x*scale);
  const t=frames.map(f=>f.t),n=t.length,y=F[ex.track];
  F.spd=smooth(y.map((_,i)=>{const a=Math.max(0,i-1),b=Math.min(n-1,i+1);return b>a?-(y[b]-y[a])/(t[b]-t[a])*scale/100:0}),2);
- A={F,t,S,ok:true,reps:[]};
+ A={F,t,S,dir,scale,ok:true,reps:[]};
  const sig=F[ex.sig],l=pct(sig,5),h=pct(sig,95);A.sig=sig;A.lo=l;A.hi=h;
  if(h-l<ex.minRange){say('No se detectaron repeticiones claras para '+ex.name.toLowerCase()+'. ¿Elegiste el ejercicio correcto?');return}
  const rest=ex.restHigh?h:l,work=ex.restHigh?l:h,p=sig.map(v=>(v-rest)/(work-rest));
@@ -340,15 +340,30 @@ function hist(){const h=store.get();if(!h.length)return;const box=$('#hist');box
 function liveList(i){const ex=EX[cur];$('#live').innerHTML=ex.live.map(([k,lab,u])=>`<span>${lab}</span><b>${A&&A.ok&&i!=null?fmt(A.F[k][i],u):'–'}</b>`).join('')}
 function idxAt(t){if(!A||!A.ok)return null;const T=A.t;let a=0,b=T.length-1;while(a<b){const m=(a+b+1)>>1;if(T[m]<=t)a=m;else b=m-1}return a}
 
+
+const G={ok:'#22c55e',warn:'#f2b705',err:'#ef4444'};
+const g2=(v,a,b)=>v<=a?'ok':v<=b?'warn':'err';
+const NOW={
+ squat:v=>{const s=g2(v.lean,45,55);return s!=='ok'?{st:s,msg:'Torso muy inclinado'}:v.knee<100?{st:'ok',msg:'✓ Buena profundidad'}:{st:'ok',msg:''}},
+ deadlift:v=>{const b=g2(Math.abs(v.barMid),8,14);if(b!=='ok')return{st:b,msg:'Barra lejos del cuerpo'};if(v.hip>160){const k=g2(-v.lean,8,15);if(k!=='ok')return{st:k,msg:'No te eches hacia atrás'};return{st:'ok',msg:'✓ Buen bloqueo'}}return{st:'ok',msg:''}},
+ press:v=>{const k=g2(-v.lean,7,12);if(k!=='ok')return{st:k,msg:'Estás arqueando la espalda'};if(v.wrRel>.9){const a=g2(v.armV,10,18);if(a!=='ok')return{st:a,msg:'Barra adelantada: llévala sobre la cabeza'};if(v.elbow>165)return{st:'ok',msg:'✓ Buen bloqueo'}}return{st:'ok',msg:''}},
+ curl:v=>{const u=g2(v.upArm,20,30);if(u!=='ok')return{st:u,msg:'El codo se adelanta'};const s=g2(Math.abs(v.lean),8,14);if(s!=='ok')return{st:s,msg:'Estás balanceando el torso'};return{st:'ok',msg:''}}
+};
+function featOf(lm){const vis=S=>Object.values(S).reduce((q,i)=>q+lm[i][2],0);const S=A&&A.S||(vis(L)>=vis(R)?L:R);
+ const P=i=>({x:lm[i][0]*vw,y:lm[i][1]*vh});const sh=P(S.sh),el=P(S.el),wr=P(S.wr),hp=P(S.hip),kn=P(S.kn),an=P(S.an),ft=P(S.ft);
+ const dir=A&&A.dir||Math.sign(ft.x-an.x)||1,tl=Math.hypot(sh.x-hp.x,sh.y-hp.y)||1,scale=A&&A.scale||TORSO_CM/tl;
+ return{knee:ang(hp,kn,an),hip:ang(sh,hp,kn),elbow:ang(sh,el,wr),lean:Math.atan2((sh.x-hp.x)*dir,hp.y-sh.y)*D,armV:Math.atan2(Math.abs(wr.x-sh.x),sh.y-wr.y)*D,upArm:Math.atan2(Math.abs(el.x-sh.x),el.y-sh.y)*D,wrRel:(sh.y-wr.y)/tl,barMid:(wr.x-(an.x+ft.x)/2)*dir*scale}}
 function drawFrame(f,i){const w=cv.clientWidth,h=cv.clientHeight;ctx.clearRect(0,0,w,h);if(!f||!f.lm)return;
  const S=A&&A.S||L,P=k=>({x:f.lm[k][0]*w,y:f.lm[k][1]*h}),side=new Set(Object.values(S));
+ let now={st:'ok',msg:''};try{now=NOW[cur](featOf(f.lm))}catch(e){}
  const mf=(P(S.an).x+P(S.ft).x)/2;ctx.setLineDash([3,6]);ctx.strokeStyle='rgba(242,183,5,.7)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(mf,0);ctx.lineTo(mf,h);ctx.stroke();ctx.setLineDash([]);
- for(const[a,b]of BONES){const s=side.has(a)&&side.has(b);ctx.strokeStyle=s?'#f2b705':'rgba(255,255,255,.45)';ctx.lineWidth=s?5:3;ctx.lineCap='round';const p=P(a),q=P(b);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke()}
+ for(const[a,b]of BONES){const s=side.has(a)&&side.has(b);ctx.strokeStyle=s?G[now.st]:'rgba(255,255,255,.45)';ctx.lineWidth=s?5:3;ctx.lineCap='round';const p=P(a),q=P(b);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke()}
  for(const k of side){const p=P(k);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(p.x,p.y,4,0,7);ctx.fill()}
  const[a,b,c]=EX[cur].arc.map(k=>P(S[k])),a1=Math.atan2(a.y-b.y,a.x-b.x),a2=Math.atan2(c.y-b.y,c.x-b.x);let d=a2-a1;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;
  ctx.fillStyle='rgba(42,111,219,.45)';ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.arc(b.x,b.y,28,a1,a1+d,d<0);ctx.closePath();ctx.fill();
  const deg=Math.round(Math.abs(d)*D);ctx.font='700 20px "Barlow Condensed",sans-serif';ctx.fillStyle='#fff';ctx.shadowColor='#000';ctx.shadowBlur=6;ctx.fillText(deg+'°',b.x+32,b.y-8);ctx.shadowBlur=0;
- $('#hVal').textContent=deg+'°'}
+ $('#hVal').textContent=deg+'°';
+ if(now.msg){ctx.font='700 22px "Barlow Condensed",Barlow,sans-serif';const tw=ctx.measureText(now.msg).width+24;const x=(w-tw)/2,y=h-58;ctx.fillStyle='rgba(0,0,0,.6)';ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,tw,38,10):ctx.rect(x,y,tw,38);ctx.fill();ctx.fillStyle=G[now.st];ctx.fillText(now.msg,x+12,y+26)}}
 
 function draw(){const i=idxAt(vid.currentTime);const f=i!=null?frames[i]:null;drawFrame(f,i);
  if(A&&A.ok&&i!=null){$('#spd').textContent=Math.abs(A.F.spd[i]).toFixed(2);$('#spdLab').textContent=A.F.spd[i]>=0?'Velocidad vertical ahora: subiendo (aprox.)':'Velocidad vertical ahora: bajando (aprox.)';liveList(i);
@@ -382,7 +397,7 @@ $('#cam').onclick=async()=>{if(busy&&!live)return;if(live){live=false;return}
  try{rec=new MediaRecorder(stream);rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);rec.start(1000)}catch(e){rec=null}
  live=true;$('#cam').textContent='■ Detener';const t0=performance.now();let last=0;say('Grabando en vivo… haz tu serie y toca Detener.');
  while(live){const t=(performance.now()-t0)/1000;const f={t,lm:vid.readyState>=2?detect():null};frames.push(f);drawFrame(f);
-  if(t-last>1&&frames.length>15){last=t;analyze();if(A&&A.ok){const i=frames.length-1;liveList(i);$('#spd').textContent=Math.abs(A.F.spd[i]).toFixed(2);chart()}$('#hRep').textContent=A&&A.reps.length?String(A.reps.length):'0';say(`En vivo · ${A&&A.reps?A.reps.length:0} repeticiones`)}
+  if(t-last>1&&frames.length>15){last=t;analyze();if(A&&A.ok){const i=frames.length-1;liveList(i);$('#spd').textContent=Math.abs(A.F.spd[i]).toFixed(2);chart()}$('#hRep').textContent=A&&A.reps.length?String(A.reps.length):'0';if(A&&A.reps.length){const lr=A.reps[A.reps.length-1];$('#hRep').style.color=G[stOf(lr.score)];$('#hRep').textContent+=` · ${lr.score}`}say(`En vivo · ${A&&A.reps?A.reps.length:0} repeticiones`)}
   await new Promise(r=>requestAnimationFrame(r))}
  $('#cam').textContent='Cámara en vivo';
  const done=()=>{stream.getTracks().forEach(t=>t.stop());vid.srcObject=null;
