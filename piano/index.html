@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Postura al piano</title>
+<meta name="claude:search" content="Entrenador de postura de manos para piano que analiza un video, una foto o la cámara en vivo. Detecta la mano, mide la curvatura de cada dedo, si la falange de la punta se quiebra, el puente de nudillos, la altura de la muñeca y con qué parte del dedo se apoya la tecla. Muestra los dedos coloreados en verde, amarillo o rojo sobre la imagen, con un resumen y consejos.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#121212);--ink:light-dark(#16161a,#f1efe9);--mut:light-dark(#5d5d66,#a7a7ad);--line:light-dark(#e3e0d8,#2c2c30);--card:light-dark(#ffffff,#1b1b1e);--acc:#c8102e;--ok:#1f9d55;--warn:#e0a100;--bad:#d7263d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Outfit,Inter,sans-serif;line-height:1.05;margin:0}
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+button,label.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:focus-visible,label.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:#16161a;color:#f6f4ee;padding:18px 0 14px}
+header h1{font-size:clamp(28px,6vw,44px)}
+header p{margin:6px 0 0;color:#c9c7c0;max-width:60ch}
+.keys{height:14px;background:repeating-linear-gradient(90deg,#f6f4ee 0 38px,#16161a 38px 40px);position:relative}
+.keys::after{content:"";position:absolute;inset:0 0 auto 0;height:9px;background:repeating-linear-gradient(90deg,transparent 0 26px,#16161a 26px 50px,transparent 50px 80px)}
+</style>
+<header><div class="wrap"><h1>Postura al piano</h1><p>Graba tus manos tocando y revisa dedo por dedo la curvatura, la punta del dedo, los nudillos y la muñeca.</p></div></header>
+<div class="keys" aria-hidden="true"></div>
+
+<style>
+.stage{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;padding:20px 0}
+@media(max-width:820px){.stage{grid-template-columns:minmax(0,1fr)}}
+.view{position:relative;background:#16161a;border-radius:16px;overflow:hidden;aspect-ratio:4/3;display:grid;place-items:center}
+.view canvas{width:100%;height:100%;object-fit:contain;display:block}
+.empty{position:absolute;inset:0;display:grid;place-items:center;color:#c9c7c0;text-align:center;padding:24px}
+.empty b{display:block;color:#fff;font:700 22px Outfit,sans-serif;margin-bottom:6px}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+.seg label{flex:1;text-align:center;padding:10px 8px;min-height:44px;cursor:pointer;font-weight:600;font-size:15px}
+.seg input{position:absolute;opacity:0}
+.seg label:has(input:checked){background:var(--ink);color:var(--bg)}
+.seg label:has(input:focus-visible){outline:3px solid var(--acc);outline-offset:-3px}
+.ctl{display:flex;flex-direction:column;gap:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row>*{flex:1 1 140px}
+.hint{font-size:14px;color:var(--mut);margin:0}
+#status{font-size:14px;min-height:22px}
+.prog{height:8px;background:var(--line);border-radius:8px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--acc)}
+#scrub{width:100%;accent-color:var(--acc);height:32px}
+.tl{display:flex;height:14px;border-radius:6px;overflow:hidden;gap:1px}
+.tl i{flex:1}
+input[type=file]{display:none}
+</style>
+<main class="wrap">
+<section class="stage">
+  <div>
+    <div class="view" id="view"><canvas id="cv" width="960" height="720"></canvas><div class="empty" id="empty"><div><b>Aquí aparecerán tus manos</b>Graba un video corto o sube una foto con la mano sobre el teclado.</div></div></div>
+    <div id="tlbox" hidden style="margin-top:10px">
+      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Recorrer el video analizado">
+      <div class="tl" id="tl"></div>
+      <p class="hint">Cada franja es un momento del video: verde bien, amarillo a revisar, rojo a corregir. Arrastra para ver ese momento.</p>
+    </div>
+  </div>
+  <div class="ctl">
+    <div>
+      <p class="hint" style="margin-bottom:6px">¿Desde dónde grabas?</p>
+      <div class="seg" role="radiogroup">
+        <label><input type="radio" name="vista" id="v-lat" value="lat" checked>De lado</label>
+        <label><input type="radio" name="vista" id="v-top" value="top">Desde arriba</label>
+      </div>
+      <p class="hint" id="vhint" style="margin-top:6px">De lado, con el celular a la altura del teclado, se ve qué parte del dedo toca la tecla y la altura de la muñeca.</p>
+    </div>
+    <div class="row">
+      <label class="btn pri">Grabar o elegir video<input type="file" id="fvid" accept="video/*"></label>
+      <label class="btn">Foto<input type="file" id="fimg" accept="image/*"></label>
+    </div>
+    <div class="row"><button id="live">Cámara en vivo</button><button id="stop" hidden>Detener</button></div>
+    <div class="prog" aria-hidden="true"><i id="bar"></i></div>
+    <div id="status" role="status">Cargando el detector de manos…</div>
+  </div>
+</section>
+</main>
+
+<style>
+.res{padding-top:8px;padding-bottom:28px}
+.res h2{font-size:clamp(24px,4vw,34px);margin-bottom:12px}
+.tip{background:var(--card);border:1px solid var(--line);border-inline-start:6px solid var(--ok);border-radius:14px;padding:14px 16px;margin-bottom:16px}
+.tip b{font:700 19px Outfit,sans-serif;display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h3{margin:0 0 8px;font:700 18px Outfit,sans-serif;display:flex;justify-content:space-between;gap:8px}
+.m{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:14px;padding:6px 0;border-top:1px solid var(--line)}
+.m small{grid-column:1/-1;color:var(--mut)}
+.pill{font:600 13px Inter,sans-serif;padding:2px 9px;border-radius:20px;color:#fff;white-space:nowrap}
+.g{background:var(--ok)}.w{background:var(--warn);color:#16161a}.c{background:var(--bad)}.n{background:#8a8a92}
+.bars{display:flex;height:8px;border-radius:6px;overflow:hidden;margin-top:4px;grid-column:1/-1}
+</style>
+<section class="wrap res" id="res" hidden>
+  <h2 id="rtitle">Resultado</h2>
+  <div class="tip" id="tip"></div>
+  <div class="grid" id="cards"></div>
+</section>
+
+<style>
+.guide{background:#16161a;color:#f1efe9;padding:28px 0 36px}
+.guide h2{font-size:clamp(24px,4vw,32px);margin-bottom:14px}
+.gg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px}
+.gg h3{font:700 17px Outfit,sans-serif;margin:0 0 4px;color:#fff}
+.gg p{margin:0;color:#c9c7c0;font-size:15px}
+.gg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:6px}
+</style>
+<section class="guide"><div class="wrap">
+<h2>Cómo grabar y qué se mide</h2>
+<div class="gg">
+  <div><h3>Celular de lado</h3><p>Apóyalo a la altura del teclado, a unos 40–60 cm, mirando la mano de perfil y con el celular derecho (el borde del teclado horizontal en la imagen). Es la vista para saber con qué parte del dedo tocas.</p></div>
+  <div><h3>Celular desde arriba</h3><p>Sobre el teclado, mirando hacia abajo. Sirve para la curvatura, la falange de la punta y los nudillos, que se estiman en 3D. No mide el punto de contacto ni la muñeca.</p></div>
+  <div><h3>Curvatura</h3><p>Suma de lo que se doblan las dos articulaciones del dedo. Plano (menos de 30°) o encogido como garra (más de 115°) se marcan.</p></div>
+  <div><h3>Punto de contacto</h3><p>Ángulo de la última falange respecto de la tecla: muy horizontal es la yema plana, entre 40° y 80° es la yema cerca de la punta, casi vertical es la punta o la uña.</p></div>
+  <div><h3>Falange quebrada y nudillos</h3><p>Si la última articulación se dobla hacia atrás, o el nudillo se hunde, la articulación cede en lugar de sostener el peso.</p></div>
+  <div><h3>Colores</h3><p><i style="background:var(--ok)"></i>bien <i style="background:var(--warn)"></i>a revisar <i style="background:var(--bad)"></i>a corregir. Los umbrales son aproximados: úsalos como guía, no como un juicio absoluto.</p></div>
+</div>
+<p style="color:#9d9b95;font-size:13px;margin-top:22px">Todo se procesa en tu dispositivo; el video no se sube a ningún lado. Detección de manos con MediaPipe Hands de Google (licencia Apache 2.0).</p>
+</div></section>
+
+<script src="mp/hands.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const cv=$('cv'),cx=cv.getContext('2d');
+const FING=[['Índice',[5,6,7,8]],['Medio',[9,10,11,12]],['Anular',[13,14,15,16]],['Meñique',[17,18,19,20]]];
+const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,9],[9,13],[13,17],[0,17]];
+const COL={g:'#1f9d55',w:'#e0a100',c:'#d7263d',n:'#8a8a92'};
+const RANK={n:0,g:1,w:2,c:3};
+let hands=null,ready=false,busy=false,pending=null,samples=[],source=null,liveStream=null,liveOn=false;
+const view=()=>document.querySelector('input[name=vista]:checked').value;
+const setStatus=t=>$('status').textContent=t;
+const setBar=p=>$('bar').style.width=(p*100).toFixed(1)+'%';
+
+const sub=(a,b)=>[a.x-b.x,a.y-b.y,a.z-b.z];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const crs=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const len=a=>Math.hypot(a[0],a[1],a[2])||1e-9;
+function bend(p,q,r){const u=sub(q,p),v=sub(r,q);const ang=Math.acos(Math.max(-1,Math.min(1,dot(u,v)/(len(u)*len(v)))))*180/Math.PI;return{ang,ax:crs(u,v)}}
+
+function evalHand(lm,wl,W,H,v){
+  const fingers=FING.map(([name,[m,p,d,t]])=>{
+    const bm=bend(wl[0],wl[m],wl[p]),bp=bend(wl[m],wl[p],wl[d]),bd=bend(wl[p],wl[d],wl[t]);
+    const ref=bp.ang>12?bp.ax:null;
+    const dipC=ref&&bd.ang>10&&dot(ref,bd.ax)<0;
+    const mcpC=ref&&bm.ang>18&&dot(ref,bm.ax)<0;
+    const curv=bp.ang+(dipC?-bd.ang:bd.ang);
+    const cs=curv<30?'c':curv<45?'w':curv<=115?'g':'w';
+    const cmsg=curv<30?'Dedo plano':curv<45?'Poco curvo':curv<=115?'Curvatura natural':'Muy encogido';
+    let ct={s:'n',v:null,msg:'Solo de lado'};
+    if(v==='lat'){
+      const dx=(lm[t].x-lm[d].x)*W,dy=(lm[t].y-lm[d].y)*H;
+      if(dy<=0)ct={s:'n',v:null,msg:'No apoyado'};
+      else{const a=Math.atan2(dy,Math.abs(dx))*180/Math.PI;
+        ct=a<25?{s:'c',v:a,msg:'Yema plana, muy atrás'}:a<40?{s:'w',v:a,msg:'Yema algo plana'}:a<=80?{s:'g',v:a,msg:'Yema cerca de la punta'}:{s:'w',v:a,msg:'Punta o uña'};}
+    }
+    const fs=dipC?'c':'g',ms=mcpC?'w':'g';
+    const worst=[cs,ct.s,fs,ms].reduce((a,b)=>RANK[b]>RANK[a]?b:a,'g');
+    return{name,curv,cs,cmsg,ct,dipC,fs,mcpC,ms,worst,idx:[m,p,d,t]};
+  });
+  let wr={s:'n',v:null,msg:'Solo de lado'};
+  if(v==='lat'){
+    const dx=(lm[9].x-lm[0].x)*W,dy=(lm[0].y-lm[9].y)*H;const a=Math.atan2(dy,Math.abs(dx))*180/Math.PI;
+    wr=a>40?{s:'c',v:a,msg:'Muñeca muy caída'}:a>25?{s:'w',v:a,msg:'Muñeca algo caída'}:a<-25?{s:'c',v:a,msg:'Muñeca muy levantada'}:a<-10?{s:'w',v:a,msg:'Muñeca algo levantada'}:{s:'g',v:a,msg:'Muñeca a nivel'};
+  }
+  const worst=[wr.s,...fingers.map(f=>f.worst)].reduce((a,b)=>RANK[b]>RANK[a]?b:a,'g');
+  return{fingers,wr,worst,lm};
+}
+
+function draw(img,res){
+  const W=img.videoWidth||img.naturalWidth||img.width,H=img.videoHeight||img.naturalHeight||img.height;
+  if(!W||!H)return;
+  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+  $('view').style.aspectRatio=W+'/'+H;
+  cx.drawImage(img,0,0,W,H);
+  if(!res)return;
+  const lw=Math.max(2,W/220);
+  for(const h of res.hands){
+    const P=i=>[h.lm[i].x*W,h.lm[i].y*H];
+    cx.lineWidth=lw;cx.strokeStyle='rgba(255,255,255,.85)';
+    for(const[a,b]of CONN){cx.beginPath();cx.moveTo(...P(a));cx.lineTo(...P(b));cx.stroke()}
+    cx.lineWidth=lw*1.8;
+    for(const f of h.fingers){cx.strokeStyle=COL[f.worst];cx.beginPath();cx.moveTo(...P(f.idx[0]));for(const i of f.idx.slice(1))cx.lineTo(...P(i));cx.stroke();
+      for(const i of f.idx){cx.fillStyle=COL[f.worst];cx.beginPath();cx.arc(...P(i),lw*1.6,0,7);cx.fill()}}
+    cx.fillStyle=COL[h.wr.s==='n'?'g':h.wr.s];cx.beginPath();cx.arc(...P(0),lw*2.4,0,7);cx.fill();
+  }
+}
+
+function initHands(){
+  if(typeof Hands==='undefined'){setStatus('No se pudo cargar el detector de manos.');return}
+  hands=new Hands({locateFile:f=>'mp/'+f});
+  hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.5,minTrackingConfidence:.5,selfieMode:false});
+  hands.onResults(r=>{const cb=pending;pending=null;cb&&cb(r)});
+  hands.initialize().then(()=>{ready=true;setStatus('Listo. Graba un video o sube una foto.')}).catch(e=>setStatus('Error al iniciar el detector: '+e))
+}
+function detect(img,static_){return new Promise(async res=>{pending=res;try{await hands.send({image:img})}catch(e){pending=null;res(null)}})}
+
+function pack(r,img,v){
+  const W=img.videoWidth||img.naturalWidth||img.width,H=img.videoHeight||img.naturalHeight||img.height;
+  const out=[];const L=r&&r.multiHandLandmarks||[],WL=r&&r.multiHandWorldLandmarks||[];
+  for(let i=0;i<L.length;i++)if(WL[i])out.push(evalHand(L[i],WL[i],W,H,v));
+  out.sort((a,b)=>a.lm[0].x-b.lm[0].x);
+  return{hands:out,worst:out.length?out.map(h=>h.worst).reduce((a,b)=>RANK[b]>RANK[a]?b:a,'g'):'n'};
+}
+
+function hideEmpty(){$('empty').hidden=true}
+
+async function analyzeImage(file){
+  if(!ready){setStatus('El detector aún está cargando, intenta en unos segundos.');return}
+  stopLive();samples=[];$('tlbox').hidden=true;
+  const img=new Image();img.src=URL.createObjectURL(file);
+  await img.decode().catch(()=>{});
+  setStatus('Analizando la foto…');setBar(.5);
+  hands.reset&&hands.reset();
+  const r=pack(await detect(img),img,view());
+  hideEmpty();draw(img,r);setBar(1);
+  samples=[r];source={type:'img',el:img};
+  report(samples,'Resultado de la foto');
+  setStatus(r.hands.length?'Listo.':'No se detectó ninguna mano. Prueba con más luz y la mano completa en la imagen.');
+}
+
+async function analyzeVideo(file){
+  if(!ready){setStatus('El detector aún está cargando, intenta en unos segundos.');return}
+  if(busy)return;busy=true;stopLive();
+  const vid=document.createElement('video');vid.muted=true;vid.playsInline=true;vid.preload='auto';vid.src=URL.createObjectURL(file);
+  await new Promise((ok,ko)=>{vid.onloadeddata=ok;vid.onerror=ko}).catch(()=>{});
+  try{await vid.play();vid.pause()}catch(e){}
+  const dur=vid.duration;if(!isFinite(dur)||!dur){setStatus('No se pudo leer el video.');busy=false;return}
+  const n=Math.max(1,Math.min(150,Math.round(dur*5)));const step=dur/n;
+  samples=[];hideEmpty();hands.reset&&hands.reset();
+  for(let k=0;k<n;k++){
+    const t=Math.min(dur-0.01,k*step+step/2);
+    await new Promise(ok=>{const h=()=>{vid.removeEventListener('seeked',h);ok()};vid.addEventListener('seeked',h);vid.currentTime=t;setTimeout(h,1500)});
+    const r=pack(await detect(vid),vid,view());r.t=t;samples.push(r);
+    draw(vid,r);setBar((k+1)/n);setStatus(`Analizando el video… ${k+1} de ${n}`);
+  }
+  source={type:'vid',el:vid};
+  buildTimeline();report(samples,'Resultado del video');
+  const found=samples.filter(s=>s.hands.length).length;
+  setStatus(found?`Listo. Se vio la mano en ${found} de ${n} momentos.`:'No se detectó ninguna mano. Prueba con más luz y la mano completa en la imagen.');
+  busy=false;
+}
+
+function buildTimeline(){
+  $('tlbox').hidden=false;const s=$('scrub');s.max=samples.length-1;s.value=0;
+  $('tl').innerHTML=samples.map(x=>`<i style="background:${COL[x.worst]}"></i>`).join('');
+}
+$('scrub').addEventListener('input',async e=>{
+  if(!source||source.type!=='vid')return;const r=samples[+e.target.value];const vid=source.el;
+  await new Promise(ok=>{const h=()=>{vid.removeEventListener('seeked',h);ok()};vid.addEventListener('seeked',h);vid.currentTime=r.t;setTimeout(h,800)});
+  draw(vid,r);report([r],'Este momento del video',true);
+});
+
+function dist(list){const c={g:0,w:0,c:0,n:0};list.forEach(s=>c[s]++);return c}
+function bars(c){const t=c.g+c.w+c.c;if(!t)return'';return`<div class="bars">${['g','w','c'].map(k=>c[k]?`<i style="width:${c[k]/t*100}%;background:${COL[k]}"></i>`:'').join('')}</div>`}
+function domin(c){const t=c.g+c.w+c.c;if(!t)return'n';if(c.c/t>=.3)return'c';if((c.c+c.w)/t>=.3)return'w';return'g'}
+const LBL={g:'Bien',w:'Revisar',c:'Corregir',n:'Sin dato'};
+const pill=s=>`<span class="pill ${s}">${LBL[s]}</span>`;
+const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+const deg=x=>x==null?'–':Math.round(x)+'°';
+function mode(arr){const m={};let b=null;for(const x of arr){m[x]=(m[x]||0)+1;if(!b||m[x]>m[b])b=x}return b}
+
+function report(list,title,moment){
+  const hs=list.flatMap(s=>s.hands);
+  $('res').hidden=false;$('rtitle').textContent=title;
+  if(!hs.length){$('tip').style.borderInlineStartColor=COL.n;$('tip').innerHTML='<b>No se vio la mano</b>Prueba con más luz, la mano completa en la imagen y el celular quieto.';$('cards').innerHTML='';return}
+  const v=view();const issues=[];
+  const cards=FING.map(([name],i)=>{
+    const fs=hs.map(h=>h.fingers[i]);
+    const cC=dist(fs.map(f=>f.cs)),tC=dist(fs.map(f=>f.ct.s)),dC=dist(fs.map(f=>f.fs)),mC=dist(fs.map(f=>f.ms));
+    const cS=domin(cC),tS=domin(tC),dS=domin(dC),mS=domin(mC);
+    const cMsg=mode(fs.filter(f=>f.cs===cS).map(f=>f.cmsg))||'';
+    const tMsg=mode(fs.filter(f=>f.ct.s===tS).map(f=>f.ct.msg))||(v==='lat'?'No apoyado':'Solo de lado');
+    if(cS!=='g')issues.push([cS,`${name}: ${cMsg.toLowerCase()}`,cMsg==='Dedo plano'||cMsg==='Poco curvo'?'Redondea el dedo, como si sostuvieras una pelota pequeña.':'Relaja el dedo: que se curve sin apretarse como garra.']);
+    if(tS!=='g'&&tS!=='n')issues.push([tS,`${name}: ${tMsg.toLowerCase()}`,tMsg.startsWith('Yema')?'Apoya más cerca de la punta, con la yema, no con la parte plana del dedo.':'No toques con la uña: deja que el contacto sea en la yema, justo antes de la punta.']);
+    if(dS!=='g')issues.push([dS,`${name}: la falange de la punta se quiebra`,'Firma la última articulación: la punta no debe doblarse hacia atrás al apoyar.']);
+    if(mS!=='g')issues.push([mS,`${name}: el nudillo se hunde`,'Mantén el puente de nudillos arriba; el peso pasa por el nudillo hacia la punta.']);
+    const worst=[cS,tS,dS,mS].reduce((a,b)=>RANK[b]>RANK[a]?b:a,'g');
+    return`<div class="card"><h3>${name}${pill(worst)}</h3>
+      <div class="m"><span>Curvatura <b>${deg(avg(fs.map(f=>f.curv)))}</b></span>${pill(cS)}<small>${cMsg}</small>${moment?'':bars(cC)}</div>
+      <div class="m"><span>Punto de contacto ${v==='lat'?'<b>'+deg(avg(fs.filter(f=>f.ct.v!=null).map(f=>f.ct.v)))+'</b>':''}</span>${pill(tS)}<small>${tMsg}</small>${moment?'':bars(tC)}</div>
+      <div class="m"><span>Falange de la punta</span>${pill(dS)}<small>${dS==='g'?'Firme':'Se dobla hacia atrás'}</small></div>
+      <div class="m"><span>Nudillo</span>${pill(mS)}<small>${mS==='g'?'Puente firme':'Se hunde'}</small></div></div>`;
+  });
+  const wrs=hs.map(h=>h.wr),wC=dist(wrs.map(w=>w.s)),wS=domin(wC);
+  const wMsg=mode(wrs.filter(w=>w.s===wS).map(w=>w.msg))||'Solo de lado';
+  if(wS==='c'||wS==='w')issues.push([wS,wMsg,wMsg.includes('caída')?'Sube un poco la muñeca hasta dejarla a la altura de los nudillos.':'Baja la muñeca: que quede a la altura de los nudillos, sin quedar colgando arriba.']);
+  cards.push(`<div class="card"><h3>Muñeca${pill(wS)}</h3><div class="m"><span>Ángulo ${v==='lat'?'<b>'+deg(avg(wrs.filter(w=>w.v!=null).map(w=>w.v)))+'</b>':''}</span>${pill(wS)}<small>${wMsg}${v==='lat'?'. Positivo: nudillos más altos que la muñeca.':''}</small>${moment?'':bars(wC)}</div></div>`);
+  $('cards').innerHTML=cards.join('');
+  issues.sort((a,b)=>RANK[b[0]]-RANK[a[0]]);
+  const top=issues[0];
+  $('tip').style.borderInlineStartColor=COL[top?top[0]:'g'];
+  $('tip').innerHTML=top?`<b>${top[1][0].toUpperCase()+top[1].slice(1)}</b>${top[2]}${issues.length>1?`<br><span style="color:var(--mut);font-size:14px">Además: ${issues.slice(1,4).map(x=>x[1]).join(' · ')}</span>`:''}`:'<b>Buena postura</b>Los dedos mantienen su curva y la mano se ve estable.';
+}
+
+async function startLive(){
+  if(!ready){setStatus('El detector aún está cargando.');return}
+  try{liveStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:960}}})}
+  catch(e){setStatus('La cámara en vivo no está permitida aquí. Usa "Grabar o elegir video": en el celular abre la cámara para grabar.');return}
+  const vid=document.createElement('video');vid.muted=true;vid.playsInline=true;vid.srcObject=liveStream;await vid.play();
+  liveOn=true;hideEmpty();$('stop').hidden=false;$('live').hidden=true;$('tlbox').hidden=true;samples=[];
+  setStatus('En vivo. Toca normalmente.');let last=0;
+  while(liveOn){const r=pack(await detect(vid),vid,view());draw(vid,r);samples.push(r);if(samples.length>90)samples.shift();
+    const now=performance.now();if(now-last>700){report(samples,'En vivo (últimos segundos)');last=now}
+    await new Promise(requestAnimationFrame)}
+}
+function stopLive(){if(!liveOn&&!liveStream)return;liveOn=false;liveStream&&liveStream.getTracks().forEach(t=>t.stop());liveStream=null;$('stop').hidden=true;$('live').hidden=false}
+
+$('fvid').addEventListener('change',e=>{const f=e.target.files[0];if(f)analyzeVideo(f);e.target.value=''});
+$('fimg').addEventListener('change',e=>{const f=e.target.files[0];if(f)analyzeImage(f);e.target.value=''});
+$('live').addEventListener('click',startLive);
+$('stop').addEventListener('click',()=>{stopLive();setStatus('Detenido.')});
+for(const r of document.querySelectorAll('input[name=vista]'))r.addEventListener('change',()=>{
+  $('vhint').textContent=view()==='lat'?'De lado, con el celular a la altura del teclado, se ve qué parte del dedo toca la tecla y la altura de la muñeca.':'Desde arriba se estiman la curvatura, la falange y los nudillos. El punto de contacto y la muñeca necesitan la vista de lado.';
+  if(source&&samples.length&&source.type==='img')analyzeImageAgain();
+});
+async function analyzeImageAgain(){const r=pack(await detect(source.el),source.el,view());samples=[r];draw(source.el,r);report(samples,'Resultado de la foto')}
+initHands();
+}
+</script>
+</body>
+</html>
