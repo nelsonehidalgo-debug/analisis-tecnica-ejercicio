@@ -80,7 +80,7 @@ input[type=file]{display:none}
       <label class="btn pri">Grabar o elegir video<input type="file" id="fvid" accept="video/*"></label>
       <label class="btn">Foto<input type="file" id="fimg" accept="image/*"></label>
     </div>
-    <div class="row"><button id="live">Cámara en vivo</button><button id="flip">Usar cámara frontal</button><button id="stop" hidden>Detener</button></div>
+    <div class="row"><button id="live">Cámara en vivo</button><button id="flip">Usar cámara frontal</button><button id="voz" aria-pressed="true">Voz: activada</button><button id="stop" hidden>Detener</button></div>
     <div class="prog" aria-hidden="true"><i id="bar"></i></div>
     <div id="status" role="status">Cargando el detector de manos…</div>
   </div>
@@ -124,6 +124,7 @@ input[type=file]{display:none}
   <div><h3>Curvatura</h3><p>Suma de lo que se doblan las dos articulaciones del dedo. Plano (menos de 30°) o encogido como garra (más de 115°) se marcan.</p></div>
   <div><h3>Punto de contacto</h3><p>Ángulo de la última falange respecto de la tecla: muy horizontal es la yema plana, entre 40° y 80° es la yema cerca de la punta, casi vertical es la punta o la uña.</p></div>
   <div><h3>Falange quebrada y nudillos</h3><p>Si la última articulación se dobla hacia atrás, o el nudillo se hunde, la articulación cede en lugar de sostener el peso.</p></div>
+  <div><h3>Voz en vivo</h3><p>En la cámara en vivo, una voz te avisa lo que se repite por más de un segundo, por ejemplo "Corregir meñique, mano izquierda". Sube el volumen y desactiva el modo silencio del celular. Se apaga con el botón Voz.</p></div>
   <div><h3>Colores</h3><p><i style="background:var(--ok)"></i>bien <i style="background:var(--warn)"></i>a revisar <i style="background:var(--bad)"></i>a corregir. Los umbrales son aproximados: úsalos como guía, no como un juicio absoluto.</p></div>
 </div>
 <p style="color:#9d9b95;font-size:13px;margin-top:22px">Todo se procesa en tu dispositivo; el video no se sube a ningún lado. Detección de manos con MediaPipe Hands de Google (licencia Apache 2.0).</p>
@@ -329,13 +330,47 @@ async function openCam(){
   if(!liveVid){liveVid=document.createElement('video');liveVid.muted=true;liveVid.playsInline=true}
   liveVid.srcObject=s;await liveVid.play();hands.reset&&hands.reset();
 }
+// ---- Voz en vivo ----
+let vozOn=true;try{vozOn=localStorage.getItem('pp-voz')!=='0'}catch(e){}
+const synth=window.speechSynthesis||null;let esVoice=null,lastSpoke=0,lastClean=0;const said={};
+function pickVoice(){if(!synth)return;const vs=synth.getVoices();esVoice=vs.find(v=>/^es-(CL|419|MX|US|AR)/i.test(v.lang))||vs.find(v=>/^es/i.test(v.lang))||null}
+if(synth){pickVoice();synth.onvoiceschanged=pickVoice}
+function vozLabel(){$('voz').textContent=synth?(vozOn?'Voz: activada':'Voz: apagada'):'Voz no disponible';$('voz').setAttribute('aria-pressed',vozOn)}
+function say(t,force){if(!synth||!vozOn)return;if(synth.speaking&&!force)return;if(force)synth.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=esVoice?esVoice.lang:'es-CL';if(esVoice)u.voice=esVoice;u.rate=1.05;synth.speak(u);lastSpoke=performance.now()}
+const FIX={'Dedo plano':'Redondea el dedo','Poco curvo':'Curva más el dedo','Muy encogido':'Relaja el dedo','Yema plana, muy atrás':'Apoya más cerca de la punta','Yema algo plana':'Apoya más cerca de la punta','Punta o uña':'No toques con la uña'};
+const FIXP={'Redondea el dedo':'Redondea los dedos','Curva más el dedo':'Curva más los dedos','Relaja el dedo':'Relaja los dedos','Apoya más cerca de la punta':'Apoya más cerca de la punta','No toques con la uña':'No toques con las uñas','La punta se quiebra':'Las puntas se quiebran','Sube el nudillo':'Sube los nudillos'};
+function frameIssues(r){const out=new Map();
+  for(const h of r.hands){const sd=sideOf(h),mano=sd==='izq'?'mano izquierda':'mano derecha';
+    for(const f of h.fingers){const who=f.name.toLowerCase();
+      if(f.cs!=='g')out.set(`${sd}|${f.name}|c|${f.cmsg}`,{lvl:f.cs,t:`Corregir ${who}, ${mano}. ${FIX[f.cmsg]}.`,g:`${sd}|${FIX[f.cmsg]}`,mano,fx:FIX[f.cmsg]});
+      if(f.ct.s==='c'||f.ct.s==='w')out.set(`${sd}|${f.name}|t|${f.ct.msg}`,{lvl:f.ct.s,t:`Corregir ${who}, ${mano}. ${FIX[f.ct.msg]}.`,g:`${sd}|${FIX[f.ct.msg]}`,mano,fx:FIX[f.ct.msg]});
+      if(f.dipC)out.set(`${sd}|${f.name}|d`,{lvl:'c',t:`Corregir ${who}, ${mano}. La punta se quiebra.`,g:`${sd}|La punta se quiebra`,mano,fx:'La punta se quiebra'});
+      if(f.mcpC)out.set(`${sd}|${f.name}|m`,{lvl:'w',t:`Corregir ${who}, ${mano}. Sube el nudillo.`,g:`${sd}|Sube el nudillo`,mano,fx:'Sube el nudillo'});
+    }
+    if(h.wr.s==='c'||h.wr.s==='w')out.set(`${sd}|wr|${h.wr.msg}`,{lvl:h.wr.s,t:`Corregir muñeca, ${mano}. ${h.wr.msg.includes('caída')?'Sube la muñeca':'Baja la muñeca'}.`});
+  }return out}
+function voiceTick(){
+  if(!synth||!vozOn)return;const now=performance.now();
+  const win=samples.filter(r=>r.ts&&now-r.ts<1600);if(win.length<4)return;
+  const seenH=win.filter(r=>r.hands.length).length;if(seenH<3)return;
+  const cnt=new Map();for(const r of win)for(const[k,v]of frameIssues(r)){const c=cnt.get(k)||{n:0,...v};c.n++;cnt.set(k,c)}
+  const cand=[...cnt.entries()].map(([k,v])=>({k,...v,p:v.n/seenH})).filter(x=>x.lvl==='c'?x.p>=.6:x.p>=.85).filter(x=>!said[x.k]||now-said[x.k]>10000)
+    .sort((a,b)=>RANK[b.lvl]-RANK[a.lvl]||b.p-a.p);
+  if(!cand.length){if(!cnt.size&&now-lastSpoke>15000&&now-lastClean>15000&&seenH>=6){lastClean=now;say('Buena postura.')}return}
+  if(now-lastSpoke<3500||synth.speaking)return;
+  const c=cand[0];
+  const grp=c.g?cand.filter(x=>x.g===c.g):[c];
+  if(grp.length>=3){grp.forEach(x=>said[x.k]=now);say(`Corregir ${c.mano}. ${FIXP[c.fx]||c.fx}.`)}
+  else{said[c.k]=now;say(c.t)}
+}
 async function startLive(){
   if(!ready){setStatus('El detector aún está cargando.');return}
+  if(synth&&vozOn)say('Análisis en vivo iniciado.',true);
   try{await openCam()}
   catch(e){setStatus('No se pudo abrir la cámara. Revisa el permiso de cámara del navegador, o usa "Grabar o elegir video".');return}
   liveOn=true;hideEmpty();$('stop').hidden=false;camLabel();$('live').hidden=true;$('tlbox').hidden=true;samples=[];
   setStatus('En vivo. Toca normalmente.');let last=0;
-  while(liveOn){const vid=liveVid;const r=pack(await detect(vid),vid,view());if(!liveOn)break;draw(vid,r);samples.push(r);if(samples.length>90)samples.shift();
+  while(liveOn){const vid=liveVid;const r=pack(await detect(vid),vid,view());if(!liveOn)break;draw(vid,r);r.ts=performance.now();samples.push(r);if(samples.length>90)samples.shift();voiceTick();
     const now=performance.now();if(now-last>700){report(samples,'En vivo (últimos segundos)');last=now}
     await new Promise(requestAnimationFrame)}
 }
@@ -346,12 +381,13 @@ async function flipCam(){
   try{await openCam();setStatus(facing==='user'?'Cámara frontal.':'Cámara trasera.')}
   catch(e){facing=facing==='user'?'environment':'user';camLabel();setStatus('No se pudo cambiar de cámara.');try{await openCam()}catch(_){}}
 }
-function stopLive(){if(!liveOn&&!liveStream)return;liveOn=false;liveStream&&liveStream.getTracks().forEach(t=>t.stop());liveStream=null;cv.style.transform='';$('stop').hidden=true;$('live').hidden=false}
+function stopLive(){if(!liveOn&&!liveStream)return;liveOn=false;liveStream&&liveStream.getTracks().forEach(t=>t.stop());liveStream=null;synth&&synth.cancel();cv.style.transform='';$('stop').hidden=true;$('live').hidden=false}
 
 $('fvid').addEventListener('change',e=>{const f=e.target.files[0];if(f)analyzeVideo(f);e.target.value=''});
 $('fimg').addEventListener('change',e=>{const f=e.target.files[0];if(f)analyzeImage(f);e.target.value=''});
 $('live').addEventListener('click',startLive);
 $('flip').addEventListener('click',flipCam);
+$('voz').addEventListener('click',()=>{if(!synth)return;vozOn=!vozOn;try{localStorage.setItem('pp-voz',vozOn?'1':'0')}catch(e){}vozLabel();if(vozOn)say('Voz activada.',true);else synth.cancel()});
 $('inv').addEventListener('click',()=>{invertHands=!invertHands;try{localStorage.setItem('pp-inv',invertHands?'1':'0')}catch(e){}
   if(lastRep)report(...lastRep);if(source&&source.type==='img'&&samples[0])draw(source.el,samples[0]);setStatus('Se intercambiaron izquierda y derecha.')});
 $('stop').addEventListener('click',()=>{stopLive();setStatus('Detenido.')});
@@ -360,7 +396,7 @@ for(const r of document.querySelectorAll('input[name=vista]'))r.addEventListener
   if(source&&samples.length&&source.type==='img')analyzeImageAgain();
 });
 async function analyzeImageAgain(){const r=pack(await detect(source.el),source.el,view());samples=[r];draw(source.el,r);report(samples,'Resultado de la foto')}
-camLabel();
+camLabel();vozLabel();
 initHands();
 }
 </script>
