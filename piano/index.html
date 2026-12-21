@@ -99,12 +99,13 @@ input[type=file]{display:none}
 .m small{grid-column:1/-1;color:var(--mut)}
 .pill{font:600 13px Inter,sans-serif;padding:2px 9px;border-radius:20px;color:#fff;white-space:nowrap}
 .g{background:var(--ok)}.w{background:var(--warn);color:#16161a}.c{background:var(--bad)}.n{background:#8a8a92}
+.side{margin-bottom:26px}.sh{font:700 22px Outfit,sans-serif;margin:0 0 10px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.seen{font:400 14px Inter,sans-serif;color:var(--mut)}
 .bars{display:flex;height:8px;border-radius:6px;overflow:hidden;margin-top:4px;grid-column:1/-1}
 </style>
 <section class="wrap res" id="res" hidden>
   <h2 id="rtitle">Resultado</h2>
-  <div class="tip" id="tip"></div>
-  <div class="grid" id="cards"></div>
+  <div id="sides"></div>
+  <button id="inv" style="margin-top:14px">Invertir izquierda y derecha</button>
 </section>
 
 <style>
@@ -193,6 +194,8 @@ function draw(img,res){
     for(const f of h.fingers){cx.strokeStyle=COL[f.worst];cx.beginPath();cx.moveTo(...P(f.idx[0]));for(const i of f.idx.slice(1))cx.lineTo(...P(i));cx.stroke();
       for(const i of f.idx){cx.fillStyle=COL[f.worst];cx.beginPath();cx.arc(...P(i),lw*1.6,0,7);cx.fill()}}
     cx.fillStyle=COL[h.wr.s==='n'?'g':h.wr.s];cx.beginPath();cx.arc(...P(0),lw*2.4,0,7);cx.fill();
+    if(h.raw){const t=sideOf(h)==='izq'?'IZQ':'DER',[x,y]=P(0),fsz=Math.max(14,W/28);cx.save();cx.translate(x,y+fsz*1.3);if(cv.style.transform)cx.scale(-1,1);
+      cx.font=`700 ${fsz}px Inter,sans-serif`;cx.textAlign='center';cx.lineWidth=fsz/5;cx.strokeStyle='rgba(0,0,0,.75)';cx.strokeText(t,0,0);cx.fillStyle='#fff';cx.fillText(t,0,0);cx.restore()}
   }
 }
 
@@ -208,11 +211,16 @@ function detect(img,static_){return new Promise(async res=>{pending=res;try{awai
 function pack(r,img,v){
   const W=img.videoWidth||img.naturalWidth||img.width,H=img.videoHeight||img.naturalHeight||img.height;
   const out=[];const L=r&&r.multiHandLandmarks||[],WL=r&&r.multiHandWorldLandmarks||[];
-  for(let i=0;i<L.length;i++)if(WL[i])out.push(evalHand(L[i],WL[i],W,H,v));
+  const HD=r&&r.multiHandedness||[];
+  for(let i=0;i<L.length;i++)if(WL[i]){const h=evalHand(L[i],WL[i],W,H,v);const c=HD[i]||{};h.raw=c.label==='Left'?'L':'R';h.score=c.score||0;out.push(h)}
+  if(out.length===2&&out[0].raw===out[1].raw){const lo=out[0].score<out[1].score?out[0]:out[1];lo.raw=lo.raw==='L'?'R':'L'}
   out.sort((a,b)=>a.lm[0].x-b.lm[0].x);
   return{hands:out,worst:out.length?out.map(h=>h.worst).reduce((a,b)=>RANK[b]>RANK[a]?b:a,'g'):'n'};
 }
 
+let invertHands=false;try{invertHands=localStorage.getItem('pp-inv')==='1'}catch(e){}
+const sideOf=h=>((h.raw==='R')!==invertHands)?'izq':'der';
+const SIDE={izq:'Mano izquierda',der:'Mano derecha'};
 function hideEmpty(){$('empty').hidden=true}
 
 async function analyzeImage(file){
@@ -270,10 +278,17 @@ const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 const deg=x=>x==null?'–':Math.round(x)+'°';
 function mode(arr){const m={};let b=null;for(const x of arr){m[x]=(m[x]||0)+1;if(!b||m[x]>m[b])b=x}return b}
 
+let lastRep=null;
 function report(list,title,moment){
+  lastRep=[list,title,moment];
   const hs=list.flatMap(s=>s.hands);
   $('res').hidden=false;$('rtitle').textContent=title;
-  if(!hs.length){$('tip').style.borderInlineStartColor=COL.n;$('tip').innerHTML='<b>No se vio la mano</b>Prueba con más luz, la mano completa en la imagen y el celular quieto.';$('cards').innerHTML='';return}
+  if(!hs.length){$('sides').innerHTML='<div class="tip" style="border-inline-start-color:'+COL.n+'"><b>No se vio la mano</b>Prueba con más luz, la mano completa en la imagen y el celular quieto.</div>';return}
+  const out=[];
+  for(const sd of['izq','der']){const g=hs.filter(h=>sideOf(h)===sd);if(g.length)out.push(sideBlock(g,SIDE[sd],moment,list.length))}
+  $('sides').innerHTML=out.join('');
+}
+function sideBlock(hs,label,moment,total){
   const v=view();const issues=[];
   const cards=FING.map(([name],i)=>{
     const fs=hs.map(h=>h.fingers[i]);
@@ -296,11 +311,10 @@ function report(list,title,moment){
   const wMsg=mode(wrs.filter(w=>w.s===wS).map(w=>w.msg))||'Solo de lado';
   if(wS==='c'||wS==='w')issues.push([wS,wMsg,wMsg.includes('caída')?'Sube un poco la muñeca hasta dejarla a la altura de los nudillos.':'Baja la muñeca: que quede a la altura de los nudillos, sin quedar colgando arriba.']);
   cards.push(`<div class="card"><h3>Muñeca${pill(wS)}</h3><div class="m"><span>Ángulo ${v==='lat'?'<b>'+deg(avg(wrs.filter(w=>w.v!=null).map(w=>w.v)))+'</b>':''}</span>${pill(wS)}<small>${wMsg}${v==='lat'?'. Positivo: nudillos más altos que la muñeca.':''}</small>${moment?'':bars(wC)}</div></div>`);
-  $('cards').innerHTML=cards.join('');
   issues.sort((a,b)=>RANK[b[0]]-RANK[a[0]]);
   const top=issues[0];
-  $('tip').style.borderInlineStartColor=COL[top?top[0]:'g'];
-  $('tip').innerHTML=top?`<b>${top[1][0].toUpperCase()+top[1].slice(1)}</b>${top[2]}${issues.length>1?`<br><span style="color:var(--mut);font-size:14px">Además: ${issues.slice(1,4).map(x=>x[1]).join(' · ')}</span>`:''}`:'<b>Buena postura</b>Los dedos mantienen su curva y la mano se ve estable.';
+  const seen=total>1?`<span class="seen">vista en ${hs.length} de ${total} momentos</span>`:'';
+  return`<div class="side"><h3 class="sh">${label}${seen}</h3><div class="tip" style="border-inline-start-color:${COL[top?top[0]:'g']}">`+(top?`<b>${top[1][0].toUpperCase()+top[1].slice(1)}</b>${top[2]}${issues.length>1?`<br><span style="color:var(--mut);font-size:14px">Además: ${issues.slice(1,4).map(x=>x[1]).join(' · ')}</span>`:''}`:'<b>Buena postura</b>Los dedos mantienen su curva y la mano se ve estable.')+`</div><div class="grid">${cards.join('')}</div></div>`;
 }
 
 let facing='environment',liveVid=null;
@@ -338,6 +352,8 @@ $('fvid').addEventListener('change',e=>{const f=e.target.files[0];if(f)analyzeVi
 $('fimg').addEventListener('change',e=>{const f=e.target.files[0];if(f)analyzeImage(f);e.target.value=''});
 $('live').addEventListener('click',startLive);
 $('flip').addEventListener('click',flipCam);
+$('inv').addEventListener('click',()=>{invertHands=!invertHands;try{localStorage.setItem('pp-inv',invertHands?'1':'0')}catch(e){}
+  if(lastRep)report(...lastRep);if(source&&source.type==='img'&&samples[0])draw(source.el,samples[0]);setStatus('Se intercambiaron izquierda y derecha.')});
 $('stop').addEventListener('click',()=>{stopLive();setStatus('Detenido.')});
 for(const r of document.querySelectorAll('input[name=vista]'))r.addEventListener('change',()=>{
   $('vhint').textContent=view()==='lat'?'De lado, con el celular a la altura del teclado, se ve qué parte del dedo toca la tecla y la altura de la muñeca.':'Desde arriba se estiman la curvatura, la falange y los nudillos. El punto de contacto y la muñeca necesitan la vista de lado.';
