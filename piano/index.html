@@ -80,7 +80,7 @@ input[type=file]{display:none}
       <label class="btn pri">Grabar o elegir video<input type="file" id="fvid" accept="video/*"></label>
       <label class="btn">Foto<input type="file" id="fimg" accept="image/*"></label>
     </div>
-    <div class="row"><button id="live">Cámara en vivo</button><button id="stop" hidden>Detener</button></div>
+    <div class="row"><button id="live">Cámara en vivo</button><button id="flip" hidden>Usar cámara frontal</button><button id="stop" hidden>Detener</button></div>
     <div class="prog" aria-hidden="true"><i id="bar"></i></div>
     <div id="status" role="status">Cargando el detector de manos…</div>
   </div>
@@ -303,22 +303,40 @@ function report(list,title,moment){
   $('tip').innerHTML=top?`<b>${top[1][0].toUpperCase()+top[1].slice(1)}</b>${top[2]}${issues.length>1?`<br><span style="color:var(--mut);font-size:14px">Además: ${issues.slice(1,4).map(x=>x[1]).join(' · ')}</span>`:''}`:'<b>Buena postura</b>Los dedos mantienen su curva y la mano se ve estable.';
 }
 
+let facing='environment',liveVid=null;
+try{facing=localStorage.getItem('pp-facing')||facing}catch(e){}
+function camLabel(){$('flip').textContent=facing==='user'?'Usar cámara trasera':'Usar cámara frontal'}
+async function openCam(){
+  const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:960}}});
+  liveStream&&liveStream.getTracks().forEach(t=>t.stop());liveStream=s;
+  const set=s.getVideoTracks()[0]?.getSettings?.()||{};
+  const front=(set.facingMode||facing)==='user';
+  cv.style.transform=front?'scaleX(-1)':'';
+  if(!liveVid){liveVid=document.createElement('video');liveVid.muted=true;liveVid.playsInline=true}
+  liveVid.srcObject=s;await liveVid.play();hands.reset&&hands.reset();
+}
 async function startLive(){
   if(!ready){setStatus('El detector aún está cargando.');return}
-  try{liveStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:960}}})}
-  catch(e){setStatus('La cámara en vivo no está permitida aquí. Usa "Grabar o elegir video": en el celular abre la cámara para grabar.');return}
-  const vid=document.createElement('video');vid.muted=true;vid.playsInline=true;vid.srcObject=liveStream;await vid.play();
-  liveOn=true;hideEmpty();$('stop').hidden=false;$('live').hidden=true;$('tlbox').hidden=true;samples=[];
+  try{await openCam()}
+  catch(e){setStatus('No se pudo abrir la cámara. Revisa el permiso de cámara del navegador, o usa "Grabar o elegir video".');return}
+  liveOn=true;hideEmpty();$('stop').hidden=false;$('flip').hidden=false;camLabel();$('live').hidden=true;$('tlbox').hidden=true;samples=[];
   setStatus('En vivo. Toca normalmente.');let last=0;
-  while(liveOn){const r=pack(await detect(vid),vid,view());draw(vid,r);samples.push(r);if(samples.length>90)samples.shift();
+  while(liveOn){const vid=liveVid;const r=pack(await detect(vid),vid,view());if(!liveOn)break;draw(vid,r);samples.push(r);if(samples.length>90)samples.shift();
     const now=performance.now();if(now-last>700){report(samples,'En vivo (últimos segundos)');last=now}
     await new Promise(requestAnimationFrame)}
 }
-function stopLive(){if(!liveOn&&!liveStream)return;liveOn=false;liveStream&&liveStream.getTracks().forEach(t=>t.stop());liveStream=null;$('stop').hidden=true;$('live').hidden=false}
+async function flipCam(){
+  facing=facing==='user'?'environment':'user';try{localStorage.setItem('pp-facing',facing)}catch(e){}
+  camLabel();samples=[];
+  try{await openCam();setStatus(facing==='user'?'Cámara frontal.':'Cámara trasera.')}
+  catch(e){facing=facing==='user'?'environment':'user';camLabel();setStatus('No se pudo cambiar de cámara.');try{await openCam()}catch(_){}}
+}
+function stopLive(){if(!liveOn&&!liveStream)return;liveOn=false;liveStream&&liveStream.getTracks().forEach(t=>t.stop());liveStream=null;cv.style.transform='';$('stop').hidden=true;$('flip').hidden=true;$('live').hidden=false}
 
 $('fvid').addEventListener('change',e=>{const f=e.target.files[0];if(f)analyzeVideo(f);e.target.value=''});
 $('fimg').addEventListener('change',e=>{const f=e.target.files[0];if(f)analyzeImage(f);e.target.value=''});
 $('live').addEventListener('click',startLive);
+$('flip').addEventListener('click',flipCam);
 $('stop').addEventListener('click',()=>{stopLive();setStatus('Detenido.')});
 for(const r of document.querySelectorAll('input[name=vista]'))r.addEventListener('change',()=>{
   $('vhint').textContent=view()==='lat'?'De lado, con el celular a la altura del teclado, se ve qué parte del dedo toca la tecla y la altura de la muñeca.':'Desde arriba se estiman la curvatura, la falange y los nudillos. El punto de contacto y la muñeca necesitan la vista de lado.';
