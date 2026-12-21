@@ -80,7 +80,7 @@ input[type=file]{display:none}
       <label class="btn pri">Grabar o elegir video<input type="file" id="fvid" accept="video/*"></label>
       <label class="btn">Foto<input type="file" id="fimg" accept="image/*"></label>
     </div>
-    <div class="row"><button id="live">Cámara en vivo</button><button id="flip" hidden>Usar cámara frontal</button><button id="stop" hidden>Detener</button></div>
+    <div class="row"><button id="live">Cámara en vivo</button><button id="flip">Usar cámara frontal</button><button id="stop" hidden>Detener</button></div>
     <div class="prog" aria-hidden="true"><i id="bar"></i></div>
     <div id="status" role="status">Cargando el detector de manos…</div>
   </div>
@@ -319,7 +319,7 @@ async function startLive(){
   if(!ready){setStatus('El detector aún está cargando.');return}
   try{await openCam()}
   catch(e){setStatus('No se pudo abrir la cámara. Revisa el permiso de cámara del navegador, o usa "Grabar o elegir video".');return}
-  liveOn=true;hideEmpty();$('stop').hidden=false;$('flip').hidden=false;camLabel();$('live').hidden=true;$('tlbox').hidden=true;samples=[];
+  liveOn=true;hideEmpty();$('stop').hidden=false;camLabel();$('live').hidden=true;$('tlbox').hidden=true;samples=[];
   setStatus('En vivo. Toca normalmente.');let last=0;
   while(liveOn){const vid=liveVid;const r=pack(await detect(vid),vid,view());if(!liveOn)break;draw(vid,r);samples.push(r);if(samples.length>90)samples.shift();
     const now=performance.now();if(now-last>700){report(samples,'En vivo (últimos segundos)');last=now}
@@ -328,10 +328,11 @@ async function startLive(){
 async function flipCam(){
   facing=facing==='user'?'environment':'user';try{localStorage.setItem('pp-facing',facing)}catch(e){}
   camLabel();samples=[];
+  if(!liveOn){setStatus(facing==='user'?'Se usará la cámara frontal.':'Se usará la cámara trasera.');return}
   try{await openCam();setStatus(facing==='user'?'Cámara frontal.':'Cámara trasera.')}
   catch(e){facing=facing==='user'?'environment':'user';camLabel();setStatus('No se pudo cambiar de cámara.');try{await openCam()}catch(_){}}
 }
-function stopLive(){if(!liveOn&&!liveStream)return;liveOn=false;liveStream&&liveStream.getTracks().forEach(t=>t.stop());liveStream=null;cv.style.transform='';$('stop').hidden=true;$('flip').hidden=true;$('live').hidden=false}
+function stopLive(){if(!liveOn&&!liveStream)return;liveOn=false;liveStream&&liveStream.getTracks().forEach(t=>t.stop());liveStream=null;cv.style.transform='';$('stop').hidden=true;$('live').hidden=false}
 
 $('fvid').addEventListener('change',e=>{const f=e.target.files[0];if(f)analyzeVideo(f);e.target.value=''});
 $('fimg').addEventListener('change',e=>{const f=e.target.files[0];if(f)analyzeImage(f);e.target.value=''});
@@ -343,6 +344,7 @@ for(const r of document.querySelectorAll('input[name=vista]'))r.addEventListener
   if(source&&samples.length&&source.type==='img')analyzeImageAgain();
 });
 async function analyzeImageAgain(){const r=pack(await detect(source.el),source.el,view());samples=[r];draw(source.el,r);report(samples,'Resultado de la foto')}
+camLabel();
 initHands();
 }
 </script>
